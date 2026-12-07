@@ -99,8 +99,8 @@ with its file name."""
 WORKER = """You are an expert engineer working on a task in a Linux container with no internet access. Your tools \
 act inside it, and bash starts in {workdir}. A plan with a MANIFEST follows the task; use it, and correct it where \
 the files show it is wrong. Rules that decide your grade: (1) Compute with code, not by hand; a helper module \
-engkit.py is in the workdir -- import it (Q for unit-checked quantities, check_close for independent recomputation, \
-validate_file to parse-check deliverables). (2) Every input number you use must be quoted verbatim from a task file \
+engkit.py is in the workdir -- import it (add the workdir to sys.path first: sys.path.insert(0, os.getcwd())); \
+Q for unit-checked quantities, check_close for independent recomputation, validate_file to parse-check deliverables). (2) Every input number you use must be quoted verbatim from a task file \
 (name the file); never invent a standard, clause, or value that is not in the provided documents -- if a needed \
 value is absent, state the assumption explicitly. (3) Recompute every key result by a second independent path and \
 assert agreement with engkit.check_close; save that script as recompute.py in the workdir and run it. (4) Write each \
