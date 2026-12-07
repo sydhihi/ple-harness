@@ -483,6 +483,14 @@ async def solve(session):
     return left is None or left - wrap_up >= MIN_STEP_SEC
 
   task = session.instruction
+  # Ablation toggles for Writeup experiments (local dev runs only; unset in
+  # Stage 2): ABLATE_NO_ENGKIT, ABLATE_NO_MANIFEST, ABLATE_NO_CHECKS,
+  # ABLATE_NO_VERIFIER.
+  ablate = {k: os.environ.get(k) == "1" for k in (
+      "ABLATE_NO_ENGKIT", "ABLATE_NO_MANIFEST", "ABLATE_NO_CHECKS",
+      "ABLATE_NO_VERIFIER")}
+  if any(ablate.values()):
+    await session.log(f"ablation active: {[k for k, v in ablate.items() if v]}")
   plan = await agent(
       session,
       conversation(PLANNER, session, task),
@@ -490,17 +498,23 @@ async def solve(session):
       until(1 - PLAN_SHARE),
   )
   await session.log(f"plan: {plan[:1000]}")
+  if ablate["ABLATE_NO_MANIFEST"]:
+    # Drop the MANIFEST contract block so the worker gets prose only.
+    plan = re.sub(r"MANIFEST\s*\[.*?\]", "", plan, flags=re.S)
   # Inject the engineering verification helpers into the task workdir.
-  try:
-    engkit_src = open(os.path.join(os.path.dirname(__file__), "engkit.py")).read()
-    await session.write_file(f"{session.workdir}/engkit.py", engkit_src)
-  except Exception as exc:  # never let the injection kill the run
-    await session.log(f"engkit injection failed: {exc}")
+  if not ablate["ABLATE_NO_ENGKIT"]:
+    try:
+      engkit_src = open(os.path.join(os.path.dirname(__file__), "engkit.py")).read()
+      await session.write_file(f"{session.workdir}/engkit.py", engkit_src)
+    except Exception as exc:  # never let the injection kill the run
+      await session.log(f"engkit injection failed: {exc}")
   work = conversation(WORKER, session, f"{task}\n\n## Plan\n{plan}")
   summary = await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
 
   async def deterministic_checks():
     """Harness-side (non-model) checks: manifest files exist and parse."""
+    if ablate["ABLATE_NO_CHECKS"]:
+      return "deterministic checks disabled (ablation)"
     paths = sorted(set(re.findall(r'"path"\s*:\s*"([^"]+)"', plan)))
     if not paths:
       return "no manifest paths parsed"
@@ -526,7 +540,7 @@ async def solve(session):
 
   checks = await deterministic_checks()
   await session.log(f"deterministic checks: {checks[:1000]}")
-  for _ in range(MAX_FIX_ROUNDS):
+  for _ in range(0 if ablate["ABLATE_NO_VERIFIER"] else MAX_FIX_ROUNDS):
     if not time_for(until(CHECK_SHARE / 2)):
       break
     review = (
